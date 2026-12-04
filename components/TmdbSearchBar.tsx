@@ -1,7 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Search, Loader2, Plus, X } from 'lucide-react'
+import { Search, Loader2, Plus } from 'lucide-react'
+import { useBooks } from '@/app/context/BookContext'
+import { translateCategory } from '@/lib/translations'
 
 // Mapeo de IDs de género de TMDB a español
 export const TMDB_GENRES: Record<number, string> = {
@@ -57,8 +59,9 @@ export interface TmdbSearchBarProps {
 export default function TmdbSearchBar({
   onSelectItem,
   defaultEstado = 'vista',
-  placeholder = 'Buscar película o serie en TMDB (online)...'
+  placeholder
 }: TmdbSearchBarProps) {
+  const { t, language } = useBooks()
   const [tmdbQuery, setTmdbQuery] = useState('')
   const [tmdbResults, setTmdbResults] = useState<TmdbItem[]>([])
   const [isSearchingTmdb, setIsSearchingTmdb] = useState(false)
@@ -78,10 +81,23 @@ export default function TmdbSearchBar({
         throw new Error('Falta configurar NEXT_PUBLIC_TMDB_API_KEY')
       }
 
+      const langParam =
+        language === 'en'
+          ? 'en-US'
+          : language === 'fr'
+          ? 'fr-FR'
+          : language === 'pt'
+          ? 'pt-PT'
+          : language === 'de'
+          ? 'de-DE'
+          : language === 'it'
+          ? 'it-IT'
+          : 'es-ES'
+
       const isBearer = apiKey.length > 50
       const url = isBearer
-        ? `https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(tmdbQuery.trim())}&language=es-ES`
-        : `https://api.themoviedb.org/3/search/multi?api_key=${apiKey}&query=${encodeURIComponent(tmdbQuery.trim())}&language=es-ES`
+        ? `https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(tmdbQuery.trim())}&language=${langParam}`
+        : `https://api.themoviedb.org/3/search/multi?api_key=${apiKey}&query=${encodeURIComponent(tmdbQuery.trim())}&language=${langParam}`
 
       const headers: HeadersInit = {
         accept: 'application/json',
@@ -99,11 +115,11 @@ export default function TmdbSearchBar({
       if (validItems.length > 0) {
         setTmdbResults(validItems)
       } else {
-        setTmdbError('No se encontraron películas ni series en TMDB.')
+        setTmdbError(t.tmdb.noResults)
       }
     } catch (err: any) {
       console.error(err)
-      setTmdbError('Error al conectar con TMDB. Comprueba tu conexión o clave de API.')
+      setTmdbError(t.tmdb.errorConnection)
     } finally {
       setIsSearchingTmdb(false)
     }
@@ -115,12 +131,14 @@ export default function TmdbSearchBar({
     setTmdbQuery('')
   }
 
+  const inputPlaceholder = placeholder || t.tmdb.searchPlaceholder
+
   return (
     <div className="relative z-40">
       <form onSubmit={searchTmdb} className="flex gap-2 relative">
         <input
           type="text"
-          placeholder={placeholder}
+          placeholder={inputPlaceholder}
           className="w-full p-3.5 pl-4 rounded-xl border border-gray-200 dark:border-neutral-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white dark:bg-neutral-900 dark:text-white shadow-sm transition text-sm"
           value={tmdbQuery}
           onChange={(e) => setTmdbQuery(e.target.value)}
@@ -129,7 +147,7 @@ export default function TmdbSearchBar({
           type="submit"
           disabled={isSearchingTmdb}
           className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white p-3.5 rounded-xl transition shadow-sm flex items-center justify-center min-w-[54px] active:scale-95"
-          title="Buscar en TMDB"
+          title={t.tmdb.resultsTitle}
         >
           {isSearchingTmdb ? <Loader2 size={20} className="animate-spin" /> : <Search size={20} />}
         </button>
@@ -146,14 +164,14 @@ export default function TmdbSearchBar({
         <div className="absolute top-16 left-0 right-0 bg-white dark:bg-neutral-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-neutral-800 p-3 space-y-2 z-50 max-h-[75vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
           <div className="flex justify-between items-center px-2 py-1 border-b border-gray-100 dark:border-neutral-800">
             <span className="text-xs font-bold text-gray-500 dark:text-neutral-400 uppercase tracking-wider">
-              Resultados en TMDB ({tmdbResults.length})
+              {t.tmdb.resultsTitle} ({tmdbResults.length})
             </span>
             <button
               type="button"
               onClick={() => setTmdbResults([])}
               className="text-xs font-medium text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 px-2 py-1 rounded transition"
             >
-              Cerrar
+              {t.tmdb.close}
             </button>
           </div>
 
@@ -165,7 +183,8 @@ export default function TmdbSearchBar({
               const poster = item.poster_path
                 ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
                 : 'https://via.placeholder.com/100x150?text=Cue'
-              const genreName = item.genre_ids?.[0] ? TMDB_GENRES[item.genre_ids[0]] : ''
+              const rawGenreName = item.genre_ids?.[0] ? TMDB_GENRES[item.genre_ids[0]] : ''
+              const genreName = rawGenreName ? translateCategory(rawGenreName, language) : ''
 
               return (
                 <div
@@ -194,7 +213,7 @@ export default function TmdbSearchBar({
                             : 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300'
                         }`}
                       >
-                        {isMovie ? 'Película' : 'Serie'}
+                        {isMovie ? t.modal.movie : t.modal.series}
                       </span>
                     </div>
 
@@ -229,7 +248,7 @@ export default function TmdbSearchBar({
                     }}
                     className="shrink-0 flex items-center gap-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shadow-sm transition active:scale-95"
                   >
-                    <Plus size={14} /> Añadir
+                    <Plus size={14} /> {t.tmdb.add}
                   </button>
                 </div>
               )

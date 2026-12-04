@@ -19,27 +19,10 @@ import {
 } from 'lucide-react'
 import { useBooks, MediaItem, TemporadaDetalle, formatHttpsUrl, sanitizeRating } from './context/BookContext'
 import TmdbSearchBar, { TMDB_GENRES, TmdbItem } from '@/components/TmdbSearchBar'
-
-const CATEGORIAS_SUGERIDAS = [
-  'Acción',
-  'Animación',
-  'Anime',
-  'Aventura',
-  'Ciencia Ficción',
-  'Comedia',
-  'Crimen',
-  'Documental',
-  'Drama',
-  'Fantasía',
-  'Misterio',
-  'Romance',
-  'Suspense',
-  'Terror',
-  'Western'
-]
+import { STANDARD_CATEGORIES, translateCategory } from '@/lib/translations'
 
 export default function Coleccion() {
-  const { media, addMedia, updateMedia, removeMedia } = useBooks()
+  const { media, addMedia, updateMedia, removeMedia, t, language } = useBooks()
 
   // Filtros locales
   const [localQuery, setLocalQuery] = useState('')
@@ -56,6 +39,7 @@ export default function Coleccion() {
   const [formPortada, setFormPortada] = useState('')
   const [formTitulo, setFormTitulo] = useState('')
   const [formCategoria, setFormCategoria] = useState('')
+  const [formOriginalCategoria, setFormOriginalCategoria] = useState('')
   const [formEstado, setFormEstado] = useState<'pendiente' | 'viendo' | 'vista'>('vista')
   const [formValoracion, setFormValoracion] = useState<string>('')
   const [formModoValoracion, setFormModoValoracion] = useState<'general' | 'temporadas'>('general')
@@ -122,27 +106,33 @@ export default function Coleccion() {
       if (localQuery.trim()) {
         const q = localQuery.toLowerCase()
         const matchTitulo = item.titulo?.toLowerCase().includes(q)
-        const matchCategoria = item.categoria?.toLowerCase().includes(q)
+        const matchCategoria =
+          item.categoria?.toLowerCase().includes(q) ||
+          translateCategory(item.categoria, language).toLowerCase().includes(q)
         const matchNotas = item.notas?.toLowerCase().includes(q)
         if (!matchTitulo && !matchCategoria && !matchNotas) return false
       }
 
       return true
     })
-  }, [collectionItems, filterType, localQuery])
+  }, [collectionItems, filterType, localQuery, language])
 
   // Ordenación de la colección local
   const sortedItems = useMemo(() => {
     return [...filteredItems].sort((a, b) => {
       if (sortBy === 'title-asc') return (a.titulo || '').localeCompare(b.titulo || '')
       if (sortBy === 'rating-desc') return (b.valoracion || 0) - (a.valoracion || 0)
-      if (sortBy === 'category-asc') return (a.categoria || '').localeCompare(b.categoria || '')
+      if (sortBy === 'category-asc') {
+        return translateCategory(a.categoria, language).localeCompare(
+          translateCategory(b.categoria, language)
+        )
+      }
       if (sortBy === 'date-asc') {
         return (a.fechaAgregado || '').localeCompare(b.fechaAgregado || '')
       }
       return (b.fechaAgregado || '').localeCompare(a.fechaAgregado || '')
     })
-  }, [filteredItems, sortBy])
+  }, [filteredItems, sortBy, language])
 
   // Métricas para estadísticas
   const peliculasCount = collectionItems.filter(i => i.tipo === 'pelicula').length
@@ -153,7 +143,9 @@ export default function Coleccion() {
     ? (ratedItems.reduce((acc, curr) => acc + (Number(curr.valoracion) || 0), 0) / ratedItems.length).toFixed(1)
     : '0.0'
 
-  const categoriasUsadas = collectionItems.map(i => i.categoria).filter(Boolean) as string[]
+  const categoriasUsadas = collectionItems
+    .map(i => (i.categoria ? translateCategory(i.categoria, language) : ''))
+    .filter(Boolean)
   const categoriaFavorita = categoriasUsadas.length > 0
     ? categoriasUsadas.sort((a, b) =>
         categoriasUsadas.filter(v => v === a).length - categoriasUsadas.filter(v => v === b).length
@@ -182,7 +174,8 @@ export default function Coleccion() {
     setFormTipo(isMovie ? 'pelicula' : 'serie')
     setFormPortada(posterUrl)
     setFormTitulo(title || '')
-    setFormCategoria(mainGenre)
+    setFormOriginalCategoria(mainGenre)
+    setFormCategoria(mainGenre ? translateCategory(mainGenre, language) : '')
     setFormEstado(defaultEstado)
     // NUNCA autorrellenar la valoración desde TMDB: la nota es puramente personal
     setFormValoracion('')
@@ -202,6 +195,7 @@ export default function Coleccion() {
     setFormTipo('pelicula')
     setFormPortada('')
     setFormTitulo('')
+    setFormOriginalCategoria('')
     setFormCategoria('')
     setFormEstado('vista')
     setFormValoracion('')
@@ -218,10 +212,12 @@ export default function Coleccion() {
   const handleOpenEdit = (item: MediaItem) => {
     setEditingId(item.id)
     const isMovie = item.tipo === 'pelicula'
+    const rawCategoria = item.categoria || ''
     setFormTipo(item.tipo || 'pelicula')
     setFormPortada(item.portada || '')
     setFormTitulo(item.titulo || '')
-    setFormCategoria(item.categoria || '')
+    setFormOriginalCategoria(rawCategoria)
+    setFormCategoria(rawCategoria ? translateCategory(rawCategoria, language) : '')
     // Si es película y estaba en 'viendo', forzar a 'vista'
     const cleanEstado = isMovie && item.estado === 'viendo' ? 'vista' : (item.estado || 'vista')
     setFormEstado(cleanEstado)
@@ -276,12 +272,19 @@ export default function Coleccion() {
       finalTemporadasDetalle = undefined
     }
 
+    const trimmedCategoria = formCategoria.trim()
+    const finalCategoria =
+      formOriginalCategoria &&
+      trimmedCategoria === translateCategory(formOriginalCategoria, language)
+        ? formOriginalCategoria
+        : trimmedCategoria || undefined
+
     if (editingId) {
       updateMedia(editingId, {
         titulo: formTitulo.trim(),
         tipo: formTipo,
         portada: formatHttpsUrl(formPortada),
-        categoria: formCategoria.trim() || undefined,
+        categoria: finalCategoria,
         anio: formAnioHidden || undefined,
         estado: cleanEstado,
         valoracion: finalRating,
@@ -297,7 +300,7 @@ export default function Coleccion() {
         titulo: formTitulo.trim(),
         tipo: formTipo,
         portada: formatHttpsUrl(formPortada),
-        categoria: formCategoria.trim() || undefined,
+        categoria: finalCategoria,
         anio: formAnioHidden || new Date().getFullYear().toString(),
         estado: cleanEstado,
         valoracion: finalRating,
@@ -343,13 +346,13 @@ export default function Coleccion() {
         <div>
           <h2 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
             <Clapperboard className="text-indigo-600 dark:text-indigo-400" size={26} />
-            Mi Colección
+            {t.collection.title}
             <span className="text-sm font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 px-2.5 py-0.5 rounded-full border border-indigo-200/60 dark:border-indigo-800/60">
               {filteredItems.length}
             </span>
           </h2>
           <p className="text-xs text-gray-500 dark:text-neutral-400">
-            Películas y series que has visto o estás viendo
+            {t.collection.subtitle}
           </p>
         </div>
 
@@ -358,7 +361,7 @@ export default function Coleccion() {
           className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 text-sm"
         >
           <Plus size={18} />
-          <span>Añadir Título</span>
+          <span>{t.collection.addBtn}</span>
         </button>
       </div>
 
@@ -367,7 +370,7 @@ export default function Coleccion() {
         <div className="relative flex-1">
           <input
             type="text"
-            placeholder="Filtrar por título o categoría..."
+            placeholder={t.collection.searchPlaceholder}
             value={localQuery}
             onChange={e => setLocalQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm focus:ring-2 focus:ring-indigo-500 outline-none dark:text-white shadow-sm transition"
@@ -389,17 +392,17 @@ export default function Coleccion() {
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
-            <option value="date-desc">Añadidos recientes</option>
-            <option value="date-asc">Añadidos antiguos</option>
-            <option value="rating-desc">Mejor valorados</option>
-            <option value="category-asc">Categoría (A-Z)</option>
-            <option value="title-asc">Título (A-Z)</option>
+            <option value="date-desc">{t.collection.sortRecent}</option>
+            <option value="date-asc">{t.collection.sortOldest}</option>
+            <option value="rating-desc">{t.collection.sortRating}</option>
+            <option value="category-asc">{t.collection.sortCategory}</option>
+            <option value="title-asc">{t.collection.sortTitle}</option>
           </select>
 
           <button
             onClick={() => setShowStats(true)}
             className="bg-gray-800 dark:bg-neutral-800 text-white p-2.5 rounded-xl hover:bg-gray-700 dark:hover:bg-neutral-700 transition shadow-sm flex items-center justify-center shrink-0"
-            title="Estadísticas"
+            title={t.collection.stats}
           >
             <BarChart2 size={18} />
           </button>
@@ -416,7 +419,7 @@ export default function Coleccion() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          Todos ({collectionItems.length})
+          {t.collection.filterAll} ({collectionItems.length})
         </button>
         <button
           onClick={() => setFilterType('pelicula')}
@@ -426,7 +429,7 @@ export default function Coleccion() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          <Film size={14} /> Películas ({peliculasCount})
+          <Film size={14} /> {t.collection.filterMovies} ({peliculasCount})
         </button>
         <button
           onClick={() => setFilterType('serie')}
@@ -436,7 +439,7 @@ export default function Coleccion() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          <Tv size={14} /> Series ({seriesCount})
+          <Tv size={14} /> {t.collection.filterSeries} ({seriesCount})
         </button>
         <button
           onClick={() => setFilterType('viendo')}
@@ -446,7 +449,7 @@ export default function Coleccion() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          <Clock size={14} /> Viendo ({viendoCount})
+          <Clock size={14} /> {t.collection.filterWatching} ({viendoCount})
         </button>
       </div>
 
@@ -455,12 +458,10 @@ export default function Coleccion() {
         <div className="text-center p-12 bg-white dark:bg-neutral-900 rounded-2xl border border-dashed border-gray-200 dark:border-neutral-800">
           <Clapperboard size={36} className="mx-auto text-gray-400 dark:text-neutral-500 mb-3" />
           <p className="text-base font-semibold text-gray-700 dark:text-gray-300">
-            {localQuery.trim() ? 'No hay títulos que coincidan con la búsqueda' : 'Tu colección está vacía'}
+            {localQuery.trim() ? t.collection.emptySearchTitle : t.collection.emptyTitle}
           </p>
           <p className="text-xs text-gray-400 dark:text-neutral-500 mt-1 max-w-sm mx-auto">
-            {localQuery.trim()
-              ? 'Prueba con otro término o limpia el filtro.'
-              : 'Busca una película o serie arriba en TMDB para añadirla o pulsa en añadir título.'}
+            {localQuery.trim() ? t.collection.emptySearchDesc : t.collection.emptyDesc}
           </p>
         </div>
       ) : (
@@ -483,7 +484,7 @@ export default function Coleccion() {
 
                 <span className="absolute top-2 left-2 bg-black/75 backdrop-blur-md text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow flex items-center gap-1">
                   {item.tipo === 'serie' ? <Tv size={10} /> : <Film size={10} />}
-                  {item.tipo === 'pelicula' ? 'Película' : 'Serie'}
+                  {item.tipo === 'pelicula' ? t.modal.movie : t.modal.series}
                 </span>
 
                 {item.estado === 'viendo' && item.tipo === 'serie' && (
@@ -493,7 +494,7 @@ export default function Coleccion() {
                 )}
                 {item.estado === 'viendo' && item.tipo === 'pelicula' && (
                   <span className="absolute top-2 right-2 bg-indigo-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow">
-                    Viendo
+                    {t.modal.statusWatching}
                   </span>
                 )}
               </div>
@@ -503,32 +504,28 @@ export default function Coleccion() {
                   <p className="text-sm font-bold text-gray-900 dark:text-gray-100 line-clamp-1 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                     {item.titulo}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-neutral-400 mt-0.5 font-medium truncate flex items-center gap-1">
-                    <Tag size={11} className="shrink-0 text-indigo-500" />
-                    <span>{item.categoria || (item.tipo === 'pelicula' ? 'Película' : 'Serie')}</span>
-                  </p>
+                  {item.categoria && (
+                    <div className="mt-1">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-200/60 dark:border-indigo-800/50 truncate max-w-full">
+                        <Tag size={10} className="shrink-0" />
+                        <span className="truncate">{translateCategory(item.categoria, language)}</span>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-between items-center mt-2.5 pt-2 border-t border-gray-100 dark:border-neutral-800">
-                  {item.valoracion !== undefined && item.valoracion !== null ? (
+                  <span className="text-[10px] text-gray-400 dark:text-neutral-500 capitalize">
+                    {item.tipo === 'pelicula' ? t.modal.movie : t.modal.series}
+                  </span>
+
+                  {item.valoracion !== undefined && item.valoracion !== null && (
                     <div className="flex items-center gap-1 text-yellow-500">
                       <Star size={13} fill="currentColor" />
                       <span className="text-xs font-bold text-gray-800 dark:text-neutral-200">
                         {Number(item.valoracion).toFixed(1)}
                       </span>
                     </div>
-                  ) : (
-                    <span className="text-[11px] text-gray-400 dark:text-neutral-500">—</span>
-                  )}
-
-                  {item.categoria ? (
-                    <span className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-200/60 dark:border-indigo-800/50 truncate max-w-[95px]">
-                      {item.categoria}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-gray-400 dark:text-neutral-500 capitalize">
-                      {item.tipo}
-                    </span>
                   )}
                 </div>
               </div>
@@ -543,7 +540,7 @@ export default function Coleccion() {
           <div className="bg-white dark:bg-neutral-900 rounded-2xl w-full max-w-md shadow-2xl flex flex-col overflow-hidden border dark:border-neutral-800">
             <div className="flex justify-between items-center p-4 bg-gray-900 text-white">
               <h3 className="font-bold text-lg flex items-center gap-2">
-                <BarChart2 size={20} className="text-indigo-400" /> Estadísticas de Cue
+                <BarChart2 size={20} className="text-indigo-400" /> {t.collection.stats}
               </h3>
               <button
                 onClick={() => setShowStats(false)}
@@ -557,30 +554,30 @@ export default function Coleccion() {
               <div className="bg-indigo-50 dark:bg-indigo-950/40 p-4 rounded-xl border border-indigo-100 dark:border-indigo-900/40 text-center">
                 <Film size={26} className="text-indigo-600 dark:text-indigo-400 mx-auto mb-1" />
                 <p className="text-3xl font-black text-indigo-950 dark:text-indigo-100">{collectionItems.length}</p>
-                <p className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold uppercase mt-1">Total Títulos</p>
+                <p className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold uppercase mt-1">{t.collection.totalTitles}</p>
               </div>
 
               <div className="bg-purple-50 dark:bg-purple-950/40 p-4 rounded-xl border border-purple-100 dark:border-purple-900/40 text-center">
                 <Tv size={26} className="text-purple-600 dark:text-purple-400 mx-auto mb-1" />
                 <p className="text-3xl font-black text-purple-950 dark:text-purple-100">{seriesCount}</p>
-                <p className="text-xs text-purple-600 dark:text-purple-400 font-semibold uppercase mt-1">Series</p>
+                <p className="text-xs text-purple-600 dark:text-purple-400 font-semibold uppercase mt-1">{t.collection.series}</p>
               </div>
 
               <div className="bg-blue-50 dark:bg-blue-950/40 p-4 rounded-xl border border-blue-100 dark:border-blue-900/40 text-center">
                 <Clapperboard size={26} className="text-blue-600 dark:text-blue-400 mx-auto mb-1" />
                 <p className="text-3xl font-black text-blue-950 dark:text-blue-100">{peliculasCount}</p>
-                <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold uppercase mt-1">Películas</p>
+                <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold uppercase mt-1">{t.collection.movies}</p>
               </div>
 
               <div className="bg-yellow-50 dark:bg-yellow-950/40 p-4 rounded-xl border border-yellow-100 dark:border-yellow-900/40 text-center">
                 <Star size={26} className="text-yellow-500 mx-auto mb-1" />
                 <p className="text-3xl font-black text-yellow-950 dark:text-yellow-100">{avgRating}</p>
-                <p className="text-xs text-yellow-600 dark:text-yellow-400 font-semibold uppercase mt-1">Nota Media</p>
+                <p className="text-xs text-yellow-600 dark:text-yellow-400 font-semibold uppercase mt-1">{t.collection.avgRating}</p>
               </div>
             </div>
 
             <div className="p-4 bg-gray-50 dark:bg-neutral-900 border-t dark:border-neutral-800 text-center text-sm text-gray-600 dark:text-neutral-400">
-              Categoría favorita:{' '}
+              {t.collection.favCategory}{' '}
               <span className="font-bold text-gray-900 dark:text-white px-2 py-0.5 bg-white dark:bg-neutral-800 border dark:border-neutral-700 rounded-md shadow-sm">
                 {categoriaFavorita}
               </span>
@@ -589,14 +586,14 @@ export default function Coleccion() {
         </div>
       )}
 
-      {/* 6. MODAL AÑADIR / EDITAR TÍTULO (Reordenado y Simplificado) */}
+      {/* 6. MODAL AÑADIR / EDITAR TÍTULO */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white dark:bg-neutral-900 rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col border dark:border-neutral-800 animate-in fade-in zoom-in-95 duration-150">
             {/* Cabecera del Modal */}
             <div className="flex justify-between items-center p-4 border-b border-gray-100 dark:border-neutral-800 sticky top-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur z-10">
               <h3 className="font-bold text-lg dark:text-white flex items-center gap-2">
-                {editingId ? 'Editar Título' : 'Añadir Película o Serie'}
+                {editingId ? t.modal.editTitle : t.modal.addTitle}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -611,7 +608,7 @@ export default function Coleccion() {
               {/* 1. Selector de Tipo (Película o Serie) */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1.5">
-                  Tipo de contenido
+                  {t.modal.contentType}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -628,7 +625,7 @@ export default function Coleccion() {
                         : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-200 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
                     }`}
                   >
-                    <Film size={16} /> Película
+                    <Film size={16} /> {t.modal.movie}
                   </button>
                   <button
                     type="button"
@@ -639,7 +636,7 @@ export default function Coleccion() {
                         : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-200 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
                     }`}
                   >
-                    <Tv size={16} /> Serie
+                    <Tv size={16} /> {t.modal.series}
                   </button>
                 </div>
               </div>
@@ -647,7 +644,7 @@ export default function Coleccion() {
               {/* 2. URL del Póster (HTTPS) con vista previa al principio del formulario */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  URL del póster (HTTPS)
+                  {t.modal.posterUrl}
                 </label>
                 <div className="flex gap-2.5 items-center">
                   <input
@@ -673,12 +670,12 @@ export default function Coleccion() {
               {/* 3. Título */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  Título <span className="text-red-500">*</span>
+                  {t.modal.title} <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej: Interstellar, Breaking Bad..."
+                  placeholder={t.modal.titlePlaceholder}
                   className="w-full p-2.5 border border-gray-200 dark:border-neutral-700 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-neutral-800 dark:text-white"
                   value={formTitulo}
                   onChange={(e) => setFormTitulo(e.target.value)}
@@ -688,29 +685,29 @@ export default function Coleccion() {
               {/* 4. Categoría */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  Categoría
+                  {t.modal.category}
                 </label>
                 <div className="relative">
                   <input
                     list="categorias-list"
                     type="text"
-                    placeholder="Ej: Ciencia Ficción, Terror, Drama, Anime..."
+                    placeholder={t.modal.categoryPlaceholder}
                     className="w-full p-2.5 border border-gray-200 dark:border-neutral-700 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-neutral-800 dark:text-white"
                     value={formCategoria}
                     onChange={(e) => setFormCategoria(e.target.value)}
                   />
                   <datalist id="categorias-list">
-                    {CATEGORIAS_SUGERIDAS.map(cat => (
-                      <option key={cat} value={cat} />
+                    {STANDARD_CATEGORIES.map(cat => (
+                      <option key={cat} value={translateCategory(cat, language)} />
                     ))}
                   </datalist>
                 </div>
               </div>
 
-              {/* 5. Estado (Condicionando el botón "Viendo" solo para series) */}
+              {/* 5. Estado */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1.5">
-                  Estado
+                  {t.modal.status}
                 </label>
                 <div className={`grid gap-2 ${formTipo === 'serie' ? 'grid-cols-3' : 'grid-cols-2'}`}>
                   <button
@@ -722,7 +719,7 @@ export default function Coleccion() {
                         : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-300 border-gray-200 dark:border-neutral-700'
                     }`}
                   >
-                    <CheckCircle2 size={14} /> Vista
+                    <CheckCircle2 size={14} /> {t.modal.statusWatched}
                   </button>
 
                   {/* El botón "Viendo" solo aparece cuando el tipo es Serie */}
@@ -736,7 +733,7 @@ export default function Coleccion() {
                           : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-300 border-gray-200 dark:border-neutral-700'
                       }`}
                     >
-                      <Clock size={14} /> Viendo
+                      <Clock size={14} /> {t.modal.statusWatching}
                     </button>
                   )}
 
@@ -749,7 +746,7 @@ export default function Coleccion() {
                         : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-300 border-gray-200 dark:border-neutral-700'
                     }`}
                   >
-                    <ArrowRightLeft size={14} /> Quiero Ver
+                    <ArrowRightLeft size={14} /> {t.modal.statusPending}
                   </button>
                 </div>
               </div>
@@ -758,12 +755,12 @@ export default function Coleccion() {
               {formTipo === 'serie' && formEstado === 'viendo' && (
                 <div className="p-3.5 bg-indigo-50/60 dark:bg-indigo-950/30 rounded-xl border border-indigo-100 dark:border-indigo-900/40 space-y-2">
                   <span className="block text-xs font-bold text-indigo-900 dark:text-indigo-300 uppercase tracking-wider">
-                    Progreso de la Serie
+                    {t.modal.seriesProgress}
                   </span>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs text-gray-600 dark:text-neutral-400 mb-1">
-                        Temporada actual
+                        {t.modal.currentSeason}
                       </label>
                       <input
                         type="number"
@@ -775,7 +772,7 @@ export default function Coleccion() {
                     </div>
                     <div>
                       <label className="block text-xs text-gray-600 dark:text-neutral-400 mb-1">
-                        Episodio / Capítulo actual
+                        {t.modal.currentEpisode}
                       </label>
                       <input
                         type="number"
@@ -793,7 +790,7 @@ export default function Coleccion() {
               {formTipo === 'serie' && (
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1.5">
-                    Modo de valoración y notas
+                    {t.modal.ratingMode}
                   </label>
                   <div className="grid grid-cols-2 p-1 bg-gray-100 dark:bg-neutral-800/80 rounded-xl border border-gray-200 dark:border-neutral-700">
                     <button
@@ -805,7 +802,7 @@ export default function Coleccion() {
                           : 'text-gray-500 dark:text-neutral-400 hover:text-gray-800 dark:hover:text-neutral-200'
                       }`}
                     >
-                      Serie entera
+                      {t.modal.entireSeries}
                     </button>
                     <button
                       type="button"
@@ -816,7 +813,7 @@ export default function Coleccion() {
                           : 'text-gray-500 dark:text-neutral-400 hover:text-gray-800 dark:hover:text-neutral-200'
                       }`}
                     >
-                      Por temporadas
+                      {t.modal.bySeasons}
                     </button>
                   </div>
                 </div>
@@ -828,7 +825,7 @@ export default function Coleccion() {
                   {/* Valoración única (0 a 10) */}
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                      Valoración (0 a 10)
+                      {t.modal.rating}
                     </label>
                     <div className="flex items-center gap-3">
                       <Star className="text-yellow-500 shrink-0" size={20} fill={formValoracion ? 'currentColor' : 'none'} />
@@ -837,7 +834,7 @@ export default function Coleccion() {
                         min="0"
                         max="10"
                         step="0.1"
-                        placeholder="Ej: 8.5"
+                        placeholder={t.modal.ratingPlaceholder}
                         className="w-full p-2.5 border border-gray-200 dark:border-neutral-700 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-neutral-800 dark:text-white"
                         value={formValoracion}
                         onChange={(e) => setFormValoracion(e.target.value)}
@@ -848,11 +845,11 @@ export default function Coleccion() {
                   {/* Notas / Crítica personal */}
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                      Notas / Crítica personal
+                      {t.modal.notes}
                     </label>
                     <textarea
                       rows={3}
-                      placeholder="Escribe aquí tus notas o impresiones personales..."
+                      placeholder={t.modal.notesPlaceholder}
                       className="w-full p-3 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-none text-sm bg-white dark:bg-neutral-800 dark:text-white"
                       value={formNotas}
                       onChange={(e) => setFormNotas(e.target.value)}
@@ -864,15 +861,15 @@ export default function Coleccion() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400">
-                      Desglose por Temporadas
+                      {t.modal.seasonsBreakdown}
                     </label>
                     {mediaTemporadas !== undefined ? (
                       <span className="flex items-center gap-1.5 text-xs font-bold bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border border-yellow-500/20 px-2.5 py-1 rounded-lg">
-                        <Star size={13} fill="currentColor" /> Media: {mediaTemporadas.toFixed(1)} / 10
+                        <Star size={13} fill="currentColor" /> {t.modal.averageRating} {mediaTemporadas.toFixed(1)} / 10
                       </span>
                     ) : (
                       <span className="text-xs text-gray-400 dark:text-neutral-500 italic">
-                        Sin nota media calculada
+                        {t.modal.noAverageCalculated}
                       </span>
                     )}
                   </div>
@@ -887,14 +884,14 @@ export default function Coleccion() {
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-gray-800 dark:text-neutral-200 flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
-                            Temporada {temp.temporada}
+                            {t.modal.season} {temp.temporada}
                           </span>
                           {formTemporadasDetalle.length > 1 && (
                             <button
                               type="button"
                               onClick={() => handleRemoveTemporada(index)}
                               className="text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 p-1 rounded-lg transition"
-                              title={`Eliminar Temporada ${temp.temporada}`}
+                              title={`${t.modal.delete} ${t.modal.season} ${temp.temporada}`}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -904,7 +901,7 @@ export default function Coleccion() {
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-start">
                           <div>
                             <label className="block text-[11px] font-medium text-gray-500 dark:text-neutral-400 mb-1">
-                              Nota (0 a 10)
+                              {t.modal.seasonRating}
                             </label>
                             <div className="flex items-center gap-1.5">
                               <Star
@@ -917,7 +914,7 @@ export default function Coleccion() {
                                 min="0"
                                 max="10"
                                 step="0.1"
-                                placeholder="Ej: 8.5"
+                                placeholder={t.modal.ratingPlaceholder}
                                 className="w-full p-2 border border-gray-200 dark:border-neutral-700 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-neutral-900 dark:text-white"
                                 value={temp.valoracion}
                                 onChange={(e) => handleUpdateTemporada(index, 'valoracion', e.target.value)}
@@ -927,11 +924,11 @@ export default function Coleccion() {
 
                           <div className="sm:col-span-2">
                             <label className="block text-[11px] font-medium text-gray-500 dark:text-neutral-400 mb-1">
-                              Notas de la Temporada {temp.temporada}
+                              {t.modal.seasonNotes} {temp.temporada}
                             </label>
                             <textarea
                               rows={2}
-                              placeholder={`Impresiones de la temporada ${temp.temporada}...`}
+                              placeholder={t.modal.seasonNotesPlaceholder}
                               className="w-full p-2 border border-gray-200 dark:border-neutral-700 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 outline-none resize-none bg-white dark:bg-neutral-900 dark:text-white"
                               value={temp.notas}
                               onChange={(e) => handleUpdateTemporada(index, 'notas', e.target.value)}
@@ -948,17 +945,17 @@ export default function Coleccion() {
                     onClick={handleAddTemporada}
                     className="w-full py-2.5 px-3 border border-dashed border-indigo-300 dark:border-indigo-700 hover:border-indigo-500 rounded-xl text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50/60 dark:hover:bg-indigo-950/40 flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
                   >
-                    <Plus size={15} /> Añadir Temporada {formTemporadasDetalle.length + 1}
+                    <Plus size={15} /> {t.modal.addSeason} {formTemporadasDetalle.length + 1}
                   </button>
 
                   {/* Notas generales de la serie (opcional) */}
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                      Notas generales de la serie (opcional)
+                      {t.modal.generalSeriesNotes}
                     </label>
                     <textarea
                       rows={2}
-                      placeholder="Opinión global sobre la serie en conjunto..."
+                      placeholder={t.modal.generalSeriesNotesPlaceholder}
                       className="w-full p-2.5 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-none text-xs bg-white dark:bg-neutral-800 dark:text-white"
                       value={formNotas}
                       onChange={(e) => setFormNotas(e.target.value)}
@@ -974,7 +971,7 @@ export default function Coleccion() {
                     type="button"
                     onClick={handleDelete}
                     className="flex items-center justify-center p-2.5 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/40 rounded-xl hover:bg-red-100 transition"
-                    title="Eliminar de la colección"
+                    title={t.modal.delete}
                   >
                     <Trash2 size={18} />
                   </button>
@@ -986,7 +983,7 @@ export default function Coleccion() {
                     onClick={handleMoveToPending}
                     className="flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold bg-gray-100 dark:bg-neutral-800 text-gray-700 dark:text-neutral-200 hover:bg-gray-200 py-2.5 rounded-xl transition"
                   >
-                    <ArrowRightLeft size={14} /> A Quiero Ver
+                    <ArrowRightLeft size={14} /> {t.modal.moveToPending}
                   </button>
                 )}
 
@@ -994,7 +991,7 @@ export default function Coleccion() {
                   type="submit"
                   className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-xl shadow-sm text-sm transition"
                 >
-                  {editingId ? 'Guardar Cambios' : 'Añadir a Colección'}
+                  {editingId ? t.modal.saveChanges : t.modal.addToCollection}
                 </button>
               </div>
             </form>

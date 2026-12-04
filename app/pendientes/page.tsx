@@ -16,27 +16,10 @@ import {
 } from 'lucide-react'
 import { useBooks, MediaItem, formatHttpsUrl, sanitizeRating } from '../context/BookContext'
 import TmdbSearchBar, { TMDB_GENRES, TmdbItem } from '@/components/TmdbSearchBar'
-
-const CATEGORIAS_SUGERIDAS = [
-  'Acción',
-  'Animación',
-  'Anime',
-  'Aventura',
-  'Ciencia Ficción',
-  'Comedia',
-  'Crimen',
-  'Documental',
-  'Drama',
-  'Fantasía',
-  'Misterio',
-  'Romance',
-  'Suspense',
-  'Terror',
-  'Western'
-]
+import { STANDARD_CATEGORIES, translateCategory } from '@/lib/translations'
 
 export default function Pendientes() {
-  const { media, addMedia, updateMedia, removeMedia } = useBooks()
+  const { media, addMedia, updateMedia, removeMedia, t, language } = useBooks()
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState('')
@@ -52,6 +35,7 @@ export default function Pendientes() {
   const [formPortada, setFormPortada] = useState('')
   const [formTitulo, setFormTitulo] = useState('')
   const [formCategoria, setFormCategoria] = useState('')
+  const [formOriginalCategoria, setFormOriginalCategoria] = useState('')
   const [formEstado, setFormEstado] = useState<'pendiente' | 'viendo' | 'vista'>('pendiente')
   const [formValoracion, setFormValoracion] = useState<string>('')
   const [formTemporada, setFormTemporada] = useState<number>(1)
@@ -73,27 +57,33 @@ export default function Pendientes() {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase()
         const matchTitulo = item.titulo?.toLowerCase().includes(q)
-        const matchCategoria = item.categoria?.toLowerCase().includes(q)
+        const matchCategoria =
+          item.categoria?.toLowerCase().includes(q) ||
+          translateCategory(item.categoria, language).toLowerCase().includes(q)
         const matchNotas = item.notas?.toLowerCase().includes(q)
         if (!matchTitulo && !matchCategoria && !matchNotas) return false
       }
 
       return true
     })
-  }, [pendingItems, filterType, searchQuery])
+  }, [pendingItems, filterType, searchQuery, language])
 
   // Ordenación
   const sortedItems = useMemo(() => {
     return [...filteredItems].sort((a, b) => {
       if (sortBy === 'title-asc') return (a.titulo || '').localeCompare(b.titulo || '')
-      if (sortBy === 'category-asc') return (a.categoria || '').localeCompare(b.categoria || '')
+      if (sortBy === 'category-asc') {
+        return translateCategory(a.categoria, language).localeCompare(
+          translateCategory(b.categoria, language)
+        )
+      }
       if (sortBy === 'oldest') {
         return (a.fechaAgregado || '').localeCompare(b.fechaAgregado || '')
       }
       // recent
       return (b.fechaAgregado || '').localeCompare(a.fechaAgregado || '')
     })
-  }, [filteredItems, sortBy])
+  }, [filteredItems, sortBy, language])
 
   // Cambio de tipo asegurando que película no mantenga estado 'viendo'
   const handleTipoChange = (newTipo: 'pelicula' | 'serie') => {
@@ -124,7 +114,8 @@ export default function Pendientes() {
     setFormTipo(isMovie ? 'pelicula' : 'serie')
     setFormPortada(posterUrl)
     setFormTitulo(title || '')
-    setFormCategoria(mainGenre)
+    setFormOriginalCategoria(mainGenre)
+    setFormCategoria(mainGenre ? translateCategory(mainGenre, language) : '')
     setFormEstado(defaultEstado) // Preseleccionado 'pendiente' ("Quiero Ver") por defecto
     // NUNCA autorrellenar la valoración desde TMDB: la nota es puramente personal
     setFormValoracion('')
@@ -142,6 +133,7 @@ export default function Pendientes() {
     setFormTipo('pelicula')
     setFormPortada('')
     setFormTitulo('')
+    setFormOriginalCategoria('')
     setFormCategoria('')
     setFormEstado('pendiente')
     setFormValoracion('')
@@ -154,11 +146,13 @@ export default function Pendientes() {
 
   // Abrir modal para editar
   const handleOpenEdit = (item: MediaItem) => {
+    const rawCategoria = item.categoria || ''
     setEditingId(item.id)
     setFormTipo(item.tipo || 'pelicula')
     setFormPortada(item.portada || '')
     setFormTitulo(item.titulo || '')
-    setFormCategoria(item.categoria || '')
+    setFormOriginalCategoria(rawCategoria)
+    setFormCategoria(rawCategoria ? translateCategory(rawCategoria, language) : '')
     setFormEstado(item.estado || 'pendiente')
     setFormValoracion(item.valoracion !== undefined && item.valoracion !== null ? item.valoracion.toString() : '')
     setFormTemporada(item.temporadaActual || 1)
@@ -175,13 +169,19 @@ export default function Pendientes() {
 
     const parsedRating = formValoracion !== '' ? parseFloat(formValoracion) : undefined
     const cleanRating = sanitizeRating(parsedRating)
+    const trimmedCategoria = formCategoria.trim()
+    const finalCategoria =
+      formOriginalCategoria &&
+      trimmedCategoria === translateCategory(formOriginalCategoria, language)
+        ? formOriginalCategoria
+        : trimmedCategoria || undefined
 
     if (editingId) {
       updateMedia(editingId, {
         titulo: formTitulo.trim(),
         tipo: formTipo,
         portada: formatHttpsUrl(formPortada),
-        categoria: formCategoria.trim() || undefined,
+        categoria: finalCategoria,
         anio: formAnioHidden || undefined,
         estado: formEstado,
         valoracion: cleanRating,
@@ -195,7 +195,7 @@ export default function Pendientes() {
         titulo: formTitulo.trim(),
         tipo: formTipo,
         portada: formatHttpsUrl(formPortada),
-        categoria: formCategoria.trim() || undefined,
+        categoria: finalCategoria,
         anio: formAnioHidden || new Date().getFullYear().toString(),
         estado: formEstado,
         valoracion: cleanRating,
@@ -242,13 +242,13 @@ export default function Pendientes() {
         <div>
           <h2 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight flex items-center gap-2">
             <Clock className="text-indigo-600 dark:text-indigo-400" size={26} />
-            Quiero Ver
+            {t.pending.title}
             <span className="text-sm font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 px-2.5 py-0.5 rounded-full border border-indigo-200/60 dark:border-indigo-800/60">
               {filteredItems.length}
             </span>
           </h2>
           <p className="text-xs text-gray-500 dark:text-neutral-400">
-            Tus próximas películas y series pendientes
+            {t.pending.subtitle}
           </p>
         </div>
 
@@ -257,7 +257,7 @@ export default function Pendientes() {
           className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2.5 rounded-xl shadow-sm transition active:scale-95 text-sm"
         >
           <Plus size={18} />
-          <span>Añadir a Quiero Ver</span>
+          <span>{t.pending.addBtn}</span>
         </button>
       </div>
 
@@ -266,7 +266,7 @@ export default function Pendientes() {
         <div className="relative flex-1">
           <input
             type="text"
-            placeholder="Buscar por título o categoría..."
+            placeholder={t.pending.searchPlaceholder}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-gray-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm focus:ring-2 focus:ring-indigo-500 outline-none dark:text-white shadow-sm transition"
@@ -287,10 +287,10 @@ export default function Pendientes() {
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value)}
         >
-          <option value="recent">Añadidos recientemente</option>
-          <option value="oldest">Más antiguos primero</option>
-          <option value="title-asc">Título (A-Z)</option>
-          <option value="category-asc">Categoría (A-Z)</option>
+          <option value="recent">{t.pending.sortRecent}</option>
+          <option value="oldest">{t.pending.sortOldest}</option>
+          <option value="title-asc">{t.pending.sortTitle}</option>
+          <option value="category-asc">{t.pending.sortCategory}</option>
         </select>
       </div>
 
@@ -304,7 +304,7 @@ export default function Pendientes() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          Todos ({pendingItems.length})
+          {t.pending.filterAll} ({pendingItems.length})
         </button>
         <button
           onClick={() => setFilterType('pelicula')}
@@ -314,7 +314,7 @@ export default function Pendientes() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          <Film size={14} /> Películas ({pendingItems.filter(i => i.tipo === 'pelicula').length})
+          <Film size={14} /> {t.pending.filterMovies} ({pendingItems.filter(i => i.tipo === 'pelicula').length})
         </button>
         <button
           onClick={() => setFilterType('serie')}
@@ -324,7 +324,7 @@ export default function Pendientes() {
               : 'bg-white dark:bg-neutral-900 text-gray-600 dark:text-neutral-300 hover:bg-gray-100 dark:hover:bg-neutral-800 border border-gray-200 dark:border-neutral-800'
           }`}
         >
-          <Tv size={14} /> Series ({pendingItems.filter(i => i.tipo === 'serie').length})
+          <Tv size={14} /> {t.pending.filterSeries} ({pendingItems.filter(i => i.tipo === 'serie').length})
         </button>
       </div>
 
@@ -333,19 +333,19 @@ export default function Pendientes() {
         <div className="text-center p-12 bg-white dark:bg-neutral-900 rounded-2xl border border-dashed border-gray-200 dark:border-neutral-800">
           <Clock size={36} className="mx-auto text-gray-400 dark:text-neutral-500 mb-3" />
           <p className="text-base font-semibold text-gray-700 dark:text-gray-300">
-            {searchQuery.trim() ? 'No se encontraron títulos con ese criterio' : 'No tienes títulos pendientes'}
+            {searchQuery.trim() ? t.pending.emptySearchTitle : t.pending.emptyTitle}
           </p>
           <p className="text-xs text-gray-400 dark:text-neutral-500 mt-1 max-w-sm mx-auto">
             {searchQuery.trim()
-              ? 'Intenta con otro término de búsqueda.'
-              : 'Añade películas y series que quieras ver más adelante.'}
+              ? t.pending.emptySearchDesc
+              : t.pending.emptyDesc}
           </p>
           {!searchQuery.trim() && (
             <button
               onClick={handleOpenCreate}
               className="mt-4 inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium px-4 py-2 rounded-xl text-xs transition"
             >
-              <Plus size={16} /> Añadir a Quiero Ver
+              <Plus size={16} /> {t.pending.addBtn}
             </button>
           )}
         </div>
@@ -371,7 +371,7 @@ export default function Pendientes() {
                 {/* Badge Tipo */}
                 <span className="absolute top-2 left-2 bg-black/75 backdrop-blur-md text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow flex items-center gap-1">
                   {item.tipo === 'serie' ? <Tv size={10} /> : <Film size={10} />}
-                  {item.tipo === 'pelicula' ? 'Película' : 'Serie'}
+                  {item.tipo === 'pelicula' ? t.modal.movie : t.modal.series}
                 </span>
               </div>
 
@@ -385,7 +385,7 @@ export default function Pendientes() {
                     <div className="mt-1">
                       <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-md border border-indigo-200/60 dark:border-indigo-800/50 truncate max-w-full">
                         <Tag size={10} className="shrink-0" />
-                        <span className="truncate">{item.categoria}</span>
+                        <span className="truncate">{translateCategory(item.categoria, language)}</span>
                       </span>
                     </div>
                   )}
@@ -394,7 +394,7 @@ export default function Pendientes() {
                 {/* Pie */}
                 <div className="flex justify-between items-center mt-2.5 pt-2 border-t border-gray-100 dark:border-neutral-800">
                   <span className="text-[10px] text-gray-400 dark:text-neutral-500 capitalize">
-                    {item.tipo}
+                    {item.tipo === 'pelicula' ? t.modal.movie : t.modal.series}
                   </span>
 
                   {item.valoracion !== undefined && item.valoracion !== null && (
@@ -419,7 +419,7 @@ export default function Pendientes() {
             {/* Cabecera */}
             <div className="flex justify-between items-center p-4 border-b border-gray-100 dark:border-neutral-800 sticky top-0 bg-white/95 dark:bg-neutral-900/95 backdrop-blur z-10">
               <h3 className="font-bold text-lg dark:text-white flex items-center gap-2">
-                {editingId ? 'Editar Título Pendiente' : 'Añadir a Quiero Ver'}
+                {editingId ? t.modal.editPendingTitle : t.modal.addPendingTitle}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -441,7 +441,7 @@ export default function Pendientes() {
                       onClick={() => handleStartWatching(editingId)}
                       className="flex-1 flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-3 rounded-lg text-xs shadow-sm transition"
                     >
-                      <Play size={14} /> Empezar a Ver
+                      <Play size={14} /> {t.modal.startWatching}
                     </button>
                   )}
                   <button
@@ -449,7 +449,7 @@ export default function Pendientes() {
                     onClick={() => handleMarkAsWatched(editingId)}
                     className="flex-1 flex items-center justify-center gap-2 bg-white dark:bg-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-700 text-gray-800 dark:text-neutral-100 border border-gray-200 dark:border-neutral-700 font-semibold py-2 px-3 rounded-lg text-xs transition"
                   >
-                    <CheckCircle2 size={14} className="text-green-600 dark:text-green-400" /> Marcar como Vista
+                    <CheckCircle2 size={14} className="text-green-600 dark:text-green-400" /> {t.modal.markWatched}
                   </button>
                 </div>
               )}
@@ -457,7 +457,7 @@ export default function Pendientes() {
               {/* 1. Selector de Tipo */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1.5">
-                  Tipo de contenido
+                  {t.modal.contentType}
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -469,7 +469,7 @@ export default function Pendientes() {
                         : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-200 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
                     }`}
                   >
-                    <Film size={16} /> Película
+                    <Film size={16} /> {t.modal.movie}
                   </button>
                   <button
                     type="button"
@@ -480,7 +480,7 @@ export default function Pendientes() {
                         : 'bg-white dark:bg-neutral-800 text-gray-700 dark:text-neutral-200 border-gray-200 dark:border-neutral-700 hover:bg-gray-50'
                     }`}
                   >
-                    <Tv size={16} /> Serie
+                    <Tv size={16} /> {t.modal.series}
                   </button>
                 </div>
               </div>
@@ -488,7 +488,7 @@ export default function Pendientes() {
               {/* 2. URL del Póster (HTTPS) al principio */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  URL del póster (HTTPS)
+                  {t.modal.posterUrl}
                 </label>
                 <div className="flex gap-2.5 items-center">
                   <input
@@ -514,12 +514,12 @@ export default function Pendientes() {
               {/* 3. Título */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  Título <span className="text-red-500">*</span>
+                  {t.modal.title} <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej: Oppenheimer, Stranger Things..."
+                  placeholder={t.modal.titlePlaceholder}
                   className="w-full p-2.5 border border-gray-200 dark:border-neutral-700 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-neutral-800 dark:text-white"
                   value={formTitulo}
                   onChange={(e) => setFormTitulo(e.target.value)}
@@ -529,20 +529,20 @@ export default function Pendientes() {
               {/* 4. Categoría */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  Categoría
+                  {t.modal.category}
                 </label>
                 <div className="relative">
                   <input
                     list="pend-categorias-list"
                     type="text"
-                    placeholder="Ej: Ciencia Ficción, Terror, Drama, Anime..."
+                    placeholder={t.modal.categoryPlaceholder}
                     className="w-full p-2.5 border border-gray-200 dark:border-neutral-700 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none bg-white dark:bg-neutral-800 dark:text-white"
                     value={formCategoria}
                     onChange={(e) => setFormCategoria(e.target.value)}
                   />
                   <datalist id="pend-categorias-list">
-                    {CATEGORIAS_SUGERIDAS.map(cat => (
-                      <option key={cat} value={cat} />
+                    {STANDARD_CATEGORIES.map(cat => (
+                      <option key={cat} value={translateCategory(cat, language)} />
                     ))}
                   </datalist>
                 </div>
@@ -551,11 +551,11 @@ export default function Pendientes() {
               {/* 5. Notas previas */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-neutral-400 mb-1">
-                  Notas previas (¿Por qué la quieres ver?)
+                  {t.modal.pendingNotes}
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Ej: Me la recomendó Laura, tiene muy buena crítica..."
+                  placeholder={t.modal.pendingNotesPlaceholder}
                   className="w-full p-3 border border-gray-200 dark:border-neutral-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none resize-none text-sm bg-white dark:bg-neutral-800 dark:text-white"
                   value={formNotas}
                   onChange={(e) => setFormNotas(e.target.value)}
@@ -569,7 +569,7 @@ export default function Pendientes() {
                     type="button"
                     onClick={handleDelete}
                     className="flex items-center justify-center p-2.5 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/40 rounded-xl hover:bg-red-100 transition"
-                    title="Eliminar de pendientes"
+                    title={t.modal.delete}
                   >
                     <Trash2 size={18} />
                   </button>
@@ -579,7 +579,7 @@ export default function Pendientes() {
                   type="submit"
                   className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2.5 rounded-xl shadow-sm text-sm transition"
                 >
-                  {editingId ? 'Guardar Cambios' : 'Añadir a Quiero Ver'}
+                  {editingId ? t.modal.saveChanges : t.modal.addToPending}
                 </button>
               </div>
             </form>
