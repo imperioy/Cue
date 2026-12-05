@@ -1,4 +1,4 @@
-package com.coda.app;
+package com.Cue.app;
 
 import com.getcapacitor.BridgeActivity;
 

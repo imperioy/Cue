@@ -14,7 +14,7 @@
   "build": {
     "appId": "com.Cue.desktop",
     "productName": "Cue",
-    "icon": "public/libro.ico",
+    "icon": "public/pelicula.ico",
     "directories": {
       "output": "dist"
     },
